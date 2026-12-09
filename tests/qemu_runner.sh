@@ -43,6 +43,7 @@ qemu_bin, smp, kernel_elf, fs_img, timeout_s, log_path = sys.argv[1:7]
 cmd = [
     qemu_bin,
     "-machine", "virt",
+    "-accel", "tcg,thread=multi",
     "-bios", "none",
     "-smp", smp,
     "-m", "128M",

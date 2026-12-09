@@ -42,7 +42,7 @@ extern const size_t  user_initcode_size;
 #define STAGE4_NUM_WORKERS      16
 #define STAGE4_WORKER_ITERS     400U
 #define STAGE4_WRITER_EPOCHS    12U
-#define STAGE4_MATMUL_DIM       48U
+#define STAGE4_MATMUL_DIM       160U
 
 /* =========================================================================
  * Reusable Sense-Reversing Multi-Hart SMP Barrier

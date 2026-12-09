@@ -59,7 +59,7 @@ KERNEL_C_SRCS := \
 	user/initcode.c
 
 KERNEL_OBJS := \
-	$(patsubst %.S,$(BUILD)/%.o,$(KERNEL_ASM_SRCS)) \
+	$(patsubst %.S,$(BUILD)/%_asm.o,$(KERNEL_ASM_SRCS)) \
 	$(patsubst %.c,$(BUILD)/%.o,$(KERNEL_C_SRCS))
 
 TEST_ALL_OBJ    := $(BUILD)/tests/test_all.o
@@ -69,7 +69,9 @@ KERNEL_TEST_ELF := $(BUILD)/kernel_test.elf
 FS_IMG          := $(BUILD)/fs.img
 HOST_TEST_BIN   := $(BUILD)/host_smp_test
 
-QEMU_OPTS := -machine virt -bios none -smp $(SMP) -m $(MEM) -nographic \
+SMP_STAMP       := $(BUILD)/.smp_$(SMP)
+
+QEMU_OPTS := -machine virt -accel tcg,thread=multi -bios none -smp $(SMP) -m $(MEM) -nographic \
              -global virtio-mmio.force-legacy=false \
              -drive file=$(FS_IMG),if=none,format=raw,id=x0 \
              -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0
@@ -89,11 +91,16 @@ $(FS_IMG):
 	@mkdir -p $(BUILD)
 	python3 -c 'open("$(FS_IMG)", "wb").write(b"\x00" * (4 * 1024 * 1024))'
 
-$(BUILD)/%.o: %.S
+$(SMP_STAMP):
+	@mkdir -p $(BUILD)
+	@rm -f $(BUILD)/.smp_*
+	@touch $@
+
+$(BUILD)/%_asm.o: %.S $(SMP_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(ASFLAGS) -c $< -o $@
 
-$(BUILD)/%.o: %.c
+$(BUILD)/%.o: %.c $(SMP_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
