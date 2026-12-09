@@ -1,0 +1,20 @@
+# Build output directory
+build/
+
+# Compiled objects and binaries
+*.o
+*.d
+*.elf
+*.bin
+*.asm
+*.sym
+
+# Logs and test outputs
+*.log
+
+# Python / scripting caches
+__pycache__/
+
+# macOS / editor metadata
+.DS_Store
+compile_commands.json
