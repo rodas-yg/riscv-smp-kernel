@@ -2,8 +2,9 @@
  * linker/virt.ld
  *
  * Linker script for QEMU RISC-V 64-bit 'virt' machine (-bios none).
- * Physical DRAM starts at 0x80000000; all harts begin executing at 0x80000000
- * in Machine Mode (M-mode) with mhartid = 0..N-1.
+ * Physical DRAM starts at 0x80000000. Exports page-aligned boundaries for
+ * Sv39 page table permission enforcement (.text RX, trampoline RX, .rodata R,
+ * .data/.bss/.stacks RW, __kernel_end..PHYSTOP free buddy allocator pool).
  */
 
 OUTPUT_ARCH("riscv")
@@ -16,6 +17,11 @@ SECTIONS
     .text : {
         KEEP(*(.text.entry))
         *(.text .text.*)
+        . = ALIGN(4096);
+        _trampoline = .;
+        KEEP(*(trampsec))
+        . = ALIGN(4096);
+        ASSERT(. - _trampoline == 4096, "error: trampoline exceeds a single 4 KiB page");
     }
 
     . = ALIGN(4096);
@@ -27,6 +33,8 @@ SECTIONS
     }
 
     . = ALIGN(4096);
+    PROVIDE(erodata = .);
+
     .data : {
         PROVIDE(__global_pointer$ = . + 0x800);
         *(.sdata .sdata.*)
@@ -45,10 +53,6 @@ SECTIONS
         PROVIDE(__bss_end = .);
     }
 
-    /*
-     * Per-hart boot stacks live outside [__bss_start, __bss_end) so hart 0
-     * can safely zero .bss without clobbering any active hart stack frames.
-     */
     . = ALIGN(4096);
     .stacks (NOLOAD) : {
         PROVIDE(__stacks_start = .);

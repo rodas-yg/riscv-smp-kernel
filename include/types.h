@@ -12,6 +12,12 @@
 
 #ifndef __ASSEMBLER__
 
+#ifdef HOST_SMP_TEST
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <sys/types.h>
+#else
 typedef unsigned char       uint8_t;
 typedef unsigned short      uint16_t;
 typedef unsigned int        uint32_t;
@@ -33,6 +39,7 @@ typedef _Bool               bool;
 #ifndef NULL
 #define NULL                ((void *)0)
 #endif
+#endif /* HOST_SMP_TEST */
 
 #define ARRAY_SIZE(arr)     (sizeof(arr) / sizeof((arr)[0]))
 #define ALIGN_UP(x, a)      (((x) + ((a) - 1)) & ~((uintptr_t)(a) - 1))

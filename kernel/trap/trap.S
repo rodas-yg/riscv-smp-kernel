@@ -1,8 +1,8 @@
 /*
  * kernel/trap/trap.S
  *
- * Low-level Supervisor-mode trap vector (kernelvec) and Machine-mode CLINT
- * timer interrupt forwarder (timervec).
+ * Low-level Supervisor-mode kernel trap vector (kernelvec) and Machine-mode
+ * CLINT timer + MSIP cross-hart IPI interrupt forwarder (mtrapvec / timervec).
  */
 
 #include "riscv.h"
@@ -73,7 +73,7 @@ kernelvec:
 
     ld      ra,   0(sp)
     ld      gp,  16(sp)
-    /* tp (hartid) intentionally preserved */
+    /* tp (hartid) intentionally preserved across cross-hart migrations */
     ld      t0,  32(sp)
     ld      t1,  40(sp)
     ld      t2,  48(sp)
@@ -106,29 +106,70 @@ kernelvec:
     sret
 
 /* =========================================================================
- * timervec: M-mode CLINT timer interrupt handler (mtvec)
- * Re-arms CLINT mtimecmp and raises S-mode Software Interrupt (SSIP).
+ * mtrapvec (alias timervec): M-mode interrupt forwarder (mtvec)
+ *
+ * Per-hart mscratch layout (boot/start.c mtrap_scratch[hart][8]):
+ *    0(a0) : saved a1
+ *    8(a0) : saved a2
+ *   16(a0) : saved a3
+ *   24(a0) : CLINT_MTIMECMP(hart) physical address
+ *   32(a0) : TIMER_INTERVAL_CYCLES
+ *   40(a0) : CLINT_MSIP(hart) physical address
+ *   48(a0) : &hart_irq_flags[hart] physical address
  * ========================================================================= */
+.global mtrapvec
 .global timervec
 .balign 4
+mtrapvec:
 timervec:
     csrrw   a0, mscratch, a0
     sd      a1,  0(a0)
     sd      a2,  8(a0)
     sd      a3, 16(a0)
 
-    /* Schedule next timer tick relative to live CLINT_MTIME */
-    ld      a1, 24(a0)          /* &CLINT_MTIMECMP(hart) */
-    ld      a2, 32(a0)          /* TIMER_INTERVAL_CYCLES */
+    /* Verify asynchronous M-mode interrupt (MSB == 1) and extract cause code */
+    csrr    a1, mcause
+    bgez    a1, .Lmtrap_done
+    slli    a1, a1, 1
+    srli    a1, a1, 1
+
+    li      a2, 7               /* Machine Timer Interrupt */
+    beq     a1, a2, .Lmtrap_timer
+
+    li      a2, 3               /* Machine Software Interrupt (Cross-Hart IPI) */
+    beq     a1, a2, .Lmtrap_ipi
+
+    j       .Lmtrap_done
+
+.Lmtrap_timer:
+    /* Re-arm CLINT_MTIMECMP(hart) = *(uint64_t *)CLINT_MTIME + interval */
+    ld      a1, 24(a0)
+    ld      a2, 32(a0)
     li      a3, CLINT_MTIME
     ld      a3,  0(a3)
     add     a3, a3, a2
     sd      a3,  0(a1)
 
-    /* Deliver supervisor software interrupt (SIP_SSIP = 1 << 1) */
+    /* Atomically set HART_IRQ_TIMER (1) and raise S-mode SSIP (2) */
+    ld      a1, 48(a0)
+    li      a2, 1
+    amoor.w zero, a2, (a1)
+    li      a1, 2
+    csrs    mip, a1
+    j       .Lmtrap_done
+
+.Lmtrap_ipi:
+    /* Acknowledge CLINT_MSIP(hart), set HART_IRQ_IPI (2), and raise SSIP (2) */
+    ld      a1, 40(a0)
+    sw      zero, 0(a1)
+
+    ld      a1, 48(a0)
+    li      a2, 2
+    amoor.w zero, a2, (a1)
     li      a1, 2
     csrs    mip, a1
 
+.Lmtrap_done:
     ld      a3, 16(a0)
     ld      a2,  8(a0)
     ld      a1,  0(a0)

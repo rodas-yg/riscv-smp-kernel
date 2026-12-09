@@ -1,8 +1,8 @@
 /*
  * kernel/uart.c
  *
- * NS16550A UART console driver (0x10000000 on QEMU 'virt'), SMP-safe
- * formatted kprintf(), kernel panic handler, and SiFive test finisher exit.
+ * NS16550A UART console driver (0x10000000 on QEMU 'virt'), RX ring buffer
+ * with PLIC IRQ support, SMP-safe formatted kprintf(), and QEMU test finisher.
  */
 
 #include "types.h"
@@ -10,44 +10,48 @@
 #include "spinlock.h"
 #include "sched.h"
 
-/* NS16550A Register Offsets */
-#define UART_RHR            0   /* Receive Holding Register (read)    */
-#define UART_THR            0   /* Transmit Holding Register (write)  */
-#define UART_IER            1   /* Interrupt Enable Register          */
-#define UART_FCR            2   /* FIFO Control Register (write)      */
-#define UART_ISR            2   /* Interrupt Status Register (read)   */
-#define UART_LCR            3   /* Line Control Register              */
-#define UART_LSR            5   /* Line Status Register               */
+#define UART_RHR            0
+#define UART_THR            0
+#define UART_IER            1
+#define UART_FCR            2
+#define UART_ISR            2
+#define UART_LCR            3
+#define UART_LSR            5
 
+#define UART_IER_RX_ENABLE  (1 << 0)
 #define UART_LCR_8BIT       0x03
 #define UART_LCR_BAUD_LATCH 0x80
 #define UART_FCR_FIFO_EN    0x01
 #define UART_FCR_FIFO_CLEAR 0x06
+#define UART_LSR_RX_READY   (1 << 0)
 #define UART_LSR_TX_IDLE    (1 << 5)
 
 #define UART_REG(reg)       ((volatile uint8_t *)(UART0_BASE + (reg)))
+#define UART_RX_BUF_SIZE    128
 
-static struct spinlock uart_lock;
+static struct spinlock uart_tx_lock;
+static struct spinlock uart_rx_lock;
+static char uart_rx_buf[UART_RX_BUF_SIZE];
+static uint32_t uart_rx_r = 0;
+static uint32_t uart_rx_w = 0;
+
 static volatile bool uart_initialized = false;
 static volatile bool kernel_panicked  = false;
 
 void uart_init(void)
 {
-    /* Disable UART interrupts during configuration */
     *UART_REG(UART_IER) = 0x00;
 
-    /* Set baud rate divisor (38.4K nominal; QEMU ignores baud timing) */
     *UART_REG(UART_LCR) = UART_LCR_BAUD_LATCH;
     *UART_REG(0)         = 0x03;
     *UART_REG(1)         = 0x00;
 
-    /* 8 data bits, no parity, 1 stop bit */
     *UART_REG(UART_LCR) = UART_LCR_8BIT;
-
-    /* Enable and reset TX/RX FIFOs */
     *UART_REG(UART_FCR) = UART_FCR_FIFO_EN | UART_FCR_FIFO_CLEAR;
+    *UART_REG(UART_IER) = UART_IER_RX_ENABLE;
 
-    spin_init(&uart_lock, "uart");
+    spin_init(&uart_tx_lock, "uart_tx");
+    spin_init(&uart_rx_lock, "uart_rx");
     __atomic_store_n(&uart_initialized, true, __ATOMIC_RELEASE);
 }
 
@@ -70,11 +74,11 @@ void uart_putc(char c)
     bool lock = __atomic_load_n(&uart_initialized, __ATOMIC_ACQUIRE) &&
                 !__atomic_load_n(&kernel_panicked, __ATOMIC_RELAXED);
     if (lock) {
-        spin_lock(&uart_lock);
+        spin_lock(&uart_tx_lock);
     }
     uart_putc_raw(c);
     if (lock) {
-        spin_unlock(&uart_lock);
+        spin_unlock(&uart_tx_lock);
     }
 }
 
@@ -83,14 +87,42 @@ void uart_puts(const char *s)
     bool lock = __atomic_load_n(&uart_initialized, __ATOMIC_ACQUIRE) &&
                 !__atomic_load_n(&kernel_panicked, __ATOMIC_RELAXED);
     if (lock) {
-        spin_lock(&uart_lock);
+        spin_lock(&uart_tx_lock);
     }
     while (*s) {
         uart_putc_raw(*s++);
     }
     if (lock) {
-        spin_unlock(&uart_lock);
+        spin_unlock(&uart_tx_lock);
     }
+}
+
+int uart_getc_nonblock(void)
+{
+    int ch = -1;
+    spin_lock(&uart_rx_lock);
+    if (uart_rx_r != uart_rx_w) {
+        ch = (uint8_t)uart_rx_buf[uart_rx_r % UART_RX_BUF_SIZE];
+        uart_rx_r++;
+    } else if ((*UART_REG(UART_LSR) & UART_LSR_RX_READY) != 0) {
+        ch = *UART_REG(UART_RHR);
+    }
+    spin_unlock(&uart_rx_lock);
+    return ch;
+}
+
+void uart_intr(void)
+{
+    spin_lock(&uart_rx_lock);
+    while ((*UART_REG(UART_LSR) & UART_LSR_RX_READY) != 0) {
+        int c = *UART_REG(UART_RHR);
+        if (uart_rx_w - uart_rx_r < UART_RX_BUF_SIZE) {
+            uart_rx_buf[uart_rx_w % UART_RX_BUF_SIZE] = (char)c;
+            uart_rx_w++;
+        }
+    }
+    spin_unlock(&uart_rx_lock);
+    sched_wakeup(&uart_rx_r);
 }
 
 static void print_uint(uint64_t val, uint32_t base, bool is_signed, int width_zero)
@@ -130,7 +162,7 @@ void kprintf(const char *fmt, ...)
                 !__atomic_load_n(&kernel_panicked, __ATOMIC_RELAXED);
 
     if (lock) {
-        spin_lock(&uart_lock);
+        spin_lock(&uart_tx_lock);
     }
 
     __builtin_va_start(ap, fmt);
@@ -202,7 +234,7 @@ void kprintf(const char *fmt, ...)
     __builtin_va_end(ap);
 
     if (lock) {
-        spin_unlock(&uart_lock);
+        spin_unlock(&uart_tx_lock);
     }
 }
 

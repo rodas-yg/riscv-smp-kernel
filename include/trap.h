@@ -3,16 +3,15 @@
 
 #include "types.h"
 
-/* scause MSB (bit 63 on RV64) indicates an asynchronous interrupt */
 #define SCAUSE_INTERRUPT_MASK   (1UL << 63)
 #define SCAUSE_CODE_MASK        (~SCAUSE_INTERRUPT_MASK)
 
-/* Supervisor Interrupt Codes (when SCAUSE_INTERRUPT_MASK is set) */
+/* Supervisor Interrupt Codes */
 #define IRQ_S_SOFT              1UL
 #define IRQ_S_TIMER             5UL
 #define IRQ_S_EXT               9UL
 
-/* Synchronous Exception Codes (when SCAUSE_INTERRUPT_MASK is clear) */
+/* Synchronous Exception Codes */
 #define EXC_INST_MISALIGNED     0UL
 #define EXC_INST_ACCESS         1UL
 #define EXC_ILLEGAL_INST        2UL
@@ -27,14 +26,14 @@
 #define EXC_LOAD_PAGE_FAULT     13UL
 #define EXC_STORE_PAGE_FAULT    15UL
 
-/* Default CLINT timer interval (~10 ms on QEMU virt's 10 MHz timebase) */
+/* CLINT timer tick interval (~10 ms on QEMU virt 10 MHz clock) */
 #define TIMER_INTERVAL_CYCLES   100000UL
 
 #ifndef __ASSEMBLER__
 
 /*
- * Saved register frame created on the kernel stack by kernelvec (trap.S).
- * Must match the exact 288-byte layout in kernel/trap/trap.S.
+ * Supervisor-mode kernel trap frame saved on the interrupted kernel stack
+ * by kernelvec (kernel/trap/trap.S). Total frame size: 288 bytes.
  */
 struct trap_regs {
     uint64_t ra;
@@ -52,9 +51,54 @@ struct trap_regs {
     uint64_t stval;
 };
 
-void trap_init(void);
-void trap_init_hart(void);
-void kernel_trap(struct trap_regs *regs);
+/*
+ * Per-process user-mode trapframe mapped at TRAPFRAME (TRAMPOLINE - PAGE_SIZE).
+ * Offsets 0..280 must match kernel/trap/trampoline.S exactly.
+ */
+struct user_trapframe {
+    /*   0 */ uint64_t kernel_satp;     /* Kernel page table token        */
+    /*   8 */ uint64_t kernel_sp;       /* Top of process's kernel stack  */
+    /*  16 */ uint64_t kernel_trap;     /* Address of usertrap()          */
+    /*  24 */ uint64_t epc;             /* Saved user program counter     */
+    /*  32 */ uint64_t kernel_hartid;   /* Saved kernel tp (hartid)       */
+    /*  40 */ uint64_t ra;
+    /*  48 */ uint64_t sp;
+    /*  56 */ uint64_t gp;
+    /*  64 */ uint64_t tp;
+    /*  72 */ uint64_t t0;
+    /*  80 */ uint64_t t1;
+    /*  88 */ uint64_t t2;
+    /*  96 */ uint64_t s0;
+    /* 104 */ uint64_t s1;
+    /* 112 */ uint64_t a0;
+    /* 120 */ uint64_t a1;
+    /* 128 */ uint64_t a2;
+    /* 136 */ uint64_t a3;
+    /* 144 */ uint64_t a4;
+    /* 152 */ uint64_t a5;
+    /* 160 */ uint64_t a6;
+    /* 168 */ uint64_t a7;
+    /* 176 */ uint64_t s2;
+    /* 184 */ uint64_t s3;
+    /* 192 */ uint64_t s4;
+    /* 200 */ uint64_t s5;
+    /* 208 */ uint64_t s6;
+    /* 216 */ uint64_t s7;
+    /* 224 */ uint64_t s8;
+    /* 232 */ uint64_t s9;
+    /* 240 */ uint64_t s10;
+    /* 248 */ uint64_t s11;
+    /* 256 */ uint64_t t3;
+    /* 264 */ uint64_t t4;
+    /* 272 */ uint64_t t5;
+    /* 280 */ uint64_t t6;
+};
+
+void     trap_init(void);
+void     trap_init_hart(void);
+void     kernel_trap(struct trap_regs *regs);
+void     usertrap(void);
+void     usertrapret(void) __attribute__((noreturn));
 uint64_t trap_get_ticks(void);
 
 #endif /* !__ASSEMBLER__ */

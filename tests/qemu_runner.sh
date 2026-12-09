@@ -2,20 +2,21 @@
 # tests/qemu_runner.sh
 #
 # Automated QEMU integration test runner for riscv-smp-kernel.
-# Boots a test kernel ELF across N simulated RISC-V harts with a strict
-# wall-clock watchdog and validates deterministic PASS markers.
+# Boots a test kernel ELF across N simulated RISC-V harts with an attached
+# VirtIO-MMIO raw block image and validates all 6 SMP & parallel stages.
 
 set -euo pipefail
 
 KERNEL_ELF="${1:-build/kernel_test.elf}"
 SMP="${2:-4}"
+FS_IMG="${3:-build/fs.img}"
 QEMU_BIN="${QEMU:-qemu-system-riscv64}"
-TIMEOUT_SECS="${TIMEOUT_SECS:-10}"
+TIMEOUT_SECS="${TIMEOUT_SECS:-20}"
 LOG_FILE="build/qemu_test.log"
 
 if ! command -v "$QEMU_BIN" >/dev/null 2>&1; then
     echo "ERROR: '$QEMU_BIN' is not installed." >&2
-    echo "Install on macOS: brew install qemu" >&2
+    echo "Install on macOS: brew install riscv64-elf-gcc qemu" >&2
     exit 1
 fi
 
@@ -27,14 +28,18 @@ fi
 mkdir -p "$(dirname "$LOG_FILE")"
 rm -f "$LOG_FILE"
 
+if [[ ! -f "$FS_IMG" ]]; then
+    python3 -c "open('$FS_IMG', 'wb').write(b'\x00' * (4 * 1024 * 1024))"
+fi
+
 echo "[runner] Launching $QEMU_BIN (-smp $SMP) with $KERNEL_ELF (timeout=${TIMEOUT_SECS}s)..."
 
 set +e
-python3 - "$QEMU_BIN" "$SMP" "$KERNEL_ELF" "$TIMEOUT_SECS" "$LOG_FILE" <<'PY'
+python3 - "$QEMU_BIN" "$SMP" "$KERNEL_ELF" "$FS_IMG" "$TIMEOUT_SECS" "$LOG_FILE" <<'PY'
 import subprocess
 import sys
 
-qemu_bin, smp, kernel_elf, timeout_s, log_path = sys.argv[1:6]
+qemu_bin, smp, kernel_elf, fs_img, timeout_s, log_path = sys.argv[1:7]
 cmd = [
     qemu_bin,
     "-machine", "virt",
@@ -42,6 +47,9 @@ cmd = [
     "-smp", smp,
     "-m", "128M",
     "-nographic",
+    "-global", "virtio-mmio.force-legacy=false",
+    "-drive", f"file={fs_img},if=none,format=raw,id=x0",
+    "-device", "virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0",
     "-kernel", kernel_elf,
 ]
 
@@ -83,4 +91,4 @@ if ! grep -q "=== ALL BOOT TESTS PASSED ===" "$LOG_FILE"; then
     exit 1
 fi
 
-echo "[runner] SUCCESS: All Milestone 1 SMP tests passed on $SMP harts."
+echo "[runner] SUCCESS: All RISC-V SMP & Parallel OS tests passed on $SMP harts."

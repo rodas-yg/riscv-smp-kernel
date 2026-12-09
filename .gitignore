@@ -8,6 +8,7 @@ build/
 *.bin
 *.asm
 *.sym
+*.img
 
 # Logs and test outputs
 *.log
@@ -15,6 +16,8 @@ build/
 # Python / scripting caches
 __pycache__/
 
-# macOS / editor metadata
+# macOS / editor / IDE extension metadata
 .DS_Store
+.vscode/
+.github/modernize/
 compile_commands.json
