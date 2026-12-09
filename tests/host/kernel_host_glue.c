@@ -147,6 +147,11 @@ uint64_t ipi_get_shootdown_count(void)
     return __atomic_load_n(&host_shootdowns, __ATOMIC_ACQUIRE);
 }
 
+uint64_t ipi_get_resched_count(void)
+{
+    return 0ULL;
+}
+
 /* =========================================================================
  * Host POSIX Thread Backing for kthread_create_on / kthread_join (parallel.c)
  * ========================================================================= */

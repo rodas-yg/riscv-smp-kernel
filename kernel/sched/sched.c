@@ -834,3 +834,43 @@ void sched_get_stats(struct sched_stats *out)
     out->total_ctx_switches = total_sw;
     out->total_steals       = total_st;
 }
+
+void sched_get_hart_snapshots(struct sched_hart_snapshot *out, int max_harts)
+{
+    if (out == NULL || max_harts <= 0) {
+        return;
+    }
+
+    int limit = (max_harts < NCPU) ? max_harts : NCPU;
+    for (int h = 0; h < limit; h++) {
+        struct sched_hart_snapshot *s = &out[h];
+        memset(s, 0, sizeof(*s));
+
+        s->online       = __atomic_load_n(&cpus[h].online, __ATOMIC_ACQUIRE);
+        s->noff         = __atomic_load_n(&cpus[h].noff, __ATOMIC_RELAXED);
+        s->local_ticks  = __atomic_load_n(&cpus[h].local_ticks, __ATOMIC_RELAXED);
+        s->ctx_switches = __atomic_load_n(&cpus[h].ctx_switches, __ATOMIC_RELAXED);
+        s->steals_done  = __atomic_load_n(&cpus[h].steals_done, __ATOMIC_RELAXED);
+
+        struct task *cur = __atomic_load_n(&cpus[h].current, __ATOMIC_ACQUIRE);
+        if (cur != NULL) {
+            s->current_tid     = __atomic_load_n(&cur->tid, __ATOMIC_RELAXED);
+            s->current_is_user = __atomic_load_n(&cur->is_user, __ATOMIC_RELAXED);
+            strncpy(s->current_name, cur->name, sizeof(s->current_name) - 1U);
+            s->current_name[sizeof(s->current_name) - 1U] = '\0';
+        } else {
+            s->current_tid = 0;
+        }
+
+        spin_lock(&rqs[h].lock);
+        uint32_t cnt = rqs[h].count;
+        s->rq_count  = cnt;
+        uint32_t preview = (cnt < SCHED_SNAP_RQ_PREVIEW) ? cnt : SCHED_SNAP_RQ_PREVIEW;
+        for (uint32_t i = 0; i < preview; i++) {
+            uint32_t idx = (rqs[h].head + i) % RQ_CAPACITY;
+            struct task *qt = rqs[h].buf[idx];
+            s->rq_tids[i] = (qt != NULL) ? qt->tid : 0;
+        }
+        spin_unlock(&rqs[h].lock);
+    }
+}

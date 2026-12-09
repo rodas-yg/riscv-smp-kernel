@@ -368,3 +368,38 @@ void kalloc_get_stats(struct kalloc_stats *out)
     out->slab_refills   = refills;
     out->active_objects = (active > 0LL) ? (uint64_t)active : 0ULL;
 }
+
+void kalloc_get_detailed_stats(struct kalloc_detailed_stats *out)
+{
+    if (out == NULL) {
+        return;
+    }
+
+    uint64_t hits    = 0ULL;
+    uint64_t refills = 0ULL;
+    int64_t  active  = 0LL;
+
+    for (int h = 0; h < NCPU; h++) {
+        uint64_t hh = __atomic_load_n(&cpu_caches[h].fast_hits, __ATOMIC_RELAXED);
+        uint64_t hr = __atomic_load_n(&cpu_caches[h].refills, __ATOMIC_RELAXED);
+        int64_t  ha = __atomic_load_n(&cpu_caches[h].active_delta, __ATOMIC_RELAXED);
+
+        out->per_hart_hits[h]    = hh;
+        out->per_hart_refills[h] = hr;
+        hits    += hh;
+        refills += hr;
+        active  += ha;
+
+        for (uint32_t c = 0; c < KALLOC_NUM_CLASSES; c++) {
+            out->mag_counts[h][c] = __atomic_load_n(&cpu_caches[h].mags[c].count, __ATOMIC_RELAXED);
+        }
+    }
+
+    for (uint32_t c = 0; c < KALLOC_NUM_CLASSES; c++) {
+        out->slab_free[c] = __atomic_load_n(&slab_classes[c].free_count, __ATOMIC_RELAXED);
+    }
+
+    out->cpu_fast_hits  = hits;
+    out->slab_refills   = refills;
+    out->active_objects = (active > 0LL) ? (uint64_t)active : 0ULL;
+}

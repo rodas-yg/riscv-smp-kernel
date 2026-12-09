@@ -100,6 +100,21 @@ struct sched_stats {
     uint64_t per_hart_steals[NCPU];
 };
 
+#define SCHED_SNAP_RQ_PREVIEW 6
+
+struct sched_hart_snapshot {
+    bool     online;
+    int      noff;
+    uint64_t local_ticks;
+    uint64_t ctx_switches;
+    uint64_t steals_done;
+    uint32_t rq_count;
+    int      current_tid;
+    bool     current_is_user;
+    char     current_name[16];
+    int      rq_tids[SCHED_SNAP_RQ_PREVIEW];
+};
+
 /* Low-level context switch (kernel/sched/swtch.S) */
 void swtch(struct context *old_ctx, struct context *new_ctx);
 
@@ -137,5 +152,6 @@ void         scheduler(void) __attribute__((noreturn));
 struct task *sched_get_task_table(void);
 struct spinlock *sched_get_wait_lock(void);
 void         sched_get_stats(struct sched_stats *out);
+void         sched_get_hart_snapshots(struct sched_hart_snapshot *out, int max_harts);
 
 #endif /* RISCV_SMP_SCHED_H */

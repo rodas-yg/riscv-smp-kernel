@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PANOPTICON-RV64 // Silicon Overseer Terminal</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="crt-enabled">
+  <div class="scanline-overlay" aria-hidden="true"></div>
+  <div class="vignette-overlay" aria-hidden="true"></div>
+
+  <!-- ====================================================================
+       TOP DYSTOPIAN COMMAND MASTHEAD
+       ==================================================================== -->
+  <header class="masthead">
+    <div class="masthead-brand">
+      <div class="brand-emblem" aria-hidden="true">
+        <span class="emblem-ring"></span>
+        <span class="emblem-core">RV64</span>
+      </div>
+      <div class="brand-copy">
+        <div class="brand-kicker">SUBSTRATE AUTHORITY // SECTOR 0x80000000 // SV39-MTTCG</div>
+        <h1 class="brand-title" data-text="PANOPTICON-RV64 // SILICON OVERSEER">
+          PANOPTICON-RV64 <span class="accent-slash">//</span> SILICON OVERSEER
+        </h1>
+      </div>
+    </div>
+
+    <div class="masthead-telemetry">
+      <div class="stat-pill" id="linkStatusPill">
+        <span class="pulse-dot" id="linkPulseDot"></span>
+        <div>
+          <div class="pill-label">SUBSTRATE LINK</div>
+          <div class="pill-value" id="linkStatusText">CONNECTING...</div>
+        </div>
+      </div>
+
+      <div class="stat-pill threat-nominal" id="threatPill">
+        <div>
+          <div class="pill-label">CONTAINMENT LEVEL</div>
+          <div class="pill-value" id="threatLevelText">NOMINAL // WFI</div>
+        </div>
+      </div>
+
+      <div class="stat-pill">
+        <div>
+          <div class="pill-label">CLINT TICKS / SATP</div>
+          <div class="pill-value"><span id="topTicks">0</span> <span class="dim-sep">|</span> <span id="topSatp" class="mono-dim">0x8000...</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="masthead-controls">
+      <div class="seg-group" title="Recompile & cold-boot bare-metal QEMU with 4 or 8 RISC-V harts">
+        <button class="seg-btn active" data-smp="4" id="btnSmp4">4 HARTS</button>
+        <button class="seg-btn" data-smp="8" id="btnSmp8">8 HARTS</button>
+      </div>
+      <button class="ctrl-btn" id="btnAutopilot" title="Cycle real bare-metal stress directives automatically">
+        AUTOPILOT: OFF
+      </button>
+      <button class="ctrl-btn" id="btnAudio" title="Toggle WebAudio hardware telemetry synthesizer">
+        SYNTH: OFF
+      </button>
+      <button class="ctrl-btn active" id="btnCrt" title="Toggle dystopian CRT scanline & phosphor filter">
+        CRT: ON
+      </button>
+      <button class="ctrl-btn danger" id="btnReboot" title="Cold reboot bare-metal RISC-V QEMU machine">
+        COLD REBOOT
+      </button>
+    </div>
+  </header>
+
+  <!-- ====================================================================
+       MAIN 3-COLUMN DYSTOPIAN OVERSEER GRID
+       ==================================================================== -->
+  <main class="overseer-grid">
+
+    <!-- LEFT COLUMN: TACTICAL BARE-METAL DIRECTIVES -->
+    <aside class="panel col-directives">
+      <div class="panel-header">
+        <div>
+          <span class="panel-tag">[SECTOR-A]</span>
+          <h2 class="panel-title">TACTICAL DIRECTIVES</h2>
+        </div>
+        <span class="panel-sub">UART0 -> KERNEL IRQ 10</span>
+      </div>
+
+      <div class="directive-intro">
+        Dispatch live bare-metal operations into the preemptive RV64GC kernel. Each trigger executes real instructions across online harts and visualizes the mechanism below.
+      </div>
+
+      <div class="directive-list" id="directiveList">
+        <button class="directive-card" data-cmd="steal" data-tab="sched">
+          <div class="dir-top">
+            <span class="dir-code">DIR-01 // SCHED</span>
+            <span class="dir-badge cyan">DEQUE RAID</span>
+          </div>
+          <div class="dir-name">WORK-STEALING DRONE SWARM</div>
+          <div class="dir-desc">Pin 16 compute kthreads onto HART-0 head; watch idle peer harts raid HART-0's circular deque tail.</div>
+          <div class="dir-metric" id="metric-steal">READY // AWAITING DISPATCH</div>
+        </button>
+
+        <button class="directive-card" data-cmd="lockwar" data-tab="sync">
+          <div class="dir-top">
+            <span class="dir-code">DIR-02 // SYNC</span>
+            <span class="dir-badge amber">COHERENCE WAR</span>
+          </div>
+          <div class="dir-name">TICKET vs. 64B MCS CRUCIBLE</div>
+          <div class="dir-desc">Pit global cache-bouncing FIFO Ticket Spinlock against per-core 64-byte aligned MCS Queue Nodes.</div>
+          <div class="dir-metric" id="metric-lockwar">READY // AWAITING DISPATCH</div>
+        </button>
+
+        <button class="directive-card" data-cmd="rcu" data-tab="sync">
+          <div class="dir-top">
+            <span class="dir-code">DIR-03 // RCU</span>
+            <span class="dir-badge emerald">ZERO-ATOMIC READ</span>
+          </div>
+          <div class="dir-name">EPOCH RCU GRACE-PERIOD PURGE</div>
+          <div class="dir-desc">12 lockless readers vs. mutator advancing quiescent-state bitmasks via <code>synchronize_rcu</code> &amp; <code>call_rcu</code>.</div>
+          <div class="dir-metric" id="metric-rcu">READY // AWAITING DISPATCH</div>
+        </button>
+
+        <button class="directive-card" data-cmd="tlb" data-tab="vm">
+          <div class="dir-top">
+            <span class="dir-code">DIR-04 // IPI</span>
+            <span class="dir-badge cyan">CLINT 0x02000000</span>
+          </div>
+          <div class="dir-name">CROSS-HART TLB SHOOTDOWN BLITZ</div>
+          <div class="dir-desc">Bidirectional MSIP software interrupts -&gt; <code>SSIP</code> -&gt; remote <code>sfence.vma</code> with deadlock-free mailbox polling.</div>
+          <div class="dir-metric" id="metric-tlb">READY // AWAITING DISPATCH</div>
+        </button>
+
+        <button class="directive-card" data-cmd="cow" data-tab="vm">
+          <div class="dir-top">
+            <span class="dir-code">DIR-05 // U-MODE</span>
+            <span class="dir-badge crimson">SCAUSE=15 FAULT</span>
+          </div>
+          <div class="dir-name">U-MODE CLONE &amp; CoW PAGE FAULT</div>
+          <div class="dir-desc">Drop via <code>trampoline.S</code> to U-mode, <code>SYS_fork()</code> with <code>PTE_COW</code>, trap store faults &amp; split physical frames.</div>
+          <div class="dir-metric" id="metric-cow">READY // AWAITING DISPATCH</div>
+        </button>
+
+        <button class="directive-card" data-cmd="matmul" data-tab="sched">
+          <div class="dir-top">
+            <span class="dir-code">DIR-06 // PAR_FOR</span>
+            <span class="dir-badge amber">144×144 INT64</span>
+          </div>
+          <div class="dir-name">FORK-JOIN MATRIX ENGINE</div>
+          <div class="dir-desc">Benchmark single-hart sequential RV64 cycles against multi-hart work-stealing <code>par_for()</code> chunks.</div>
+          <div class="dir-metric" id="metric-matmul">READY // AWAITING DISPATCH</div>
+        </button>
+
+        <button class="directive-card" data-cmd="buddy" data-tab="mm">
+          <div class="dir-top">
+            <span class="dir-code">DIR-07 // MEMORY</span>
+            <span class="dir-badge emerald">ORDERS 0..10</span>
+          </div>
+          <div class="dir-name">BINARY BUDDY &amp; SLAB SURGE</div>
+          <div class="dir-desc">Carve &amp; coalesce XOR buddy blocks (<code>4 KiB..256 KiB</code>) + burst lockless per-CPU slab magazines.</div>
+          <div class="dir-metric" id="metric-buddy">READY // AWAITING DISPATCH</div>
+        </button>
+
+        <button class="directive-card" data-cmd="disk" data-tab="io">
+          <div class="dir-top">
+            <span class="dir-code">DIR-08 // VIRTIO</span>
+            <span class="dir-badge cyan">PLIC IRQ 1</span>
+          </div>
+          <div class="dir-name">VIRTIO-MMIO DMA SECTOR SEAL</div>
+          <div class="dir-desc">Chained 3-descriptor split-ring DMA write + readback verification at <code>0x10001000</code>.</div>
+          <div class="dir-metric" id="metric-disk">READY // AWAITING DISPATCH</div>
+        </button>
+      </div>
+    </aside>
+
+    <!-- CENTER COLUMN: SILICON TOPOLOGY ARENA + UNDER-THE-HOOD X-RAY LAB -->
+    <section class="col-center">
+
+      <!-- TOP: LIVE SILICON TOPOLOGY & WORK-STEALING CANVAS -->
+      <div class="panel topology-panel">
+        <div class="panel-header">
+          <div>
+            <span class="panel-tag">[SECTOR-B]</span>
+            <h2 class="panel-title">SILICON SUBSTRATE &amp; COHERENCE INTERCONNECT</h2>
+          </div>
+          <div class="kpi-strip">
+            <div class="kpi-chip"><span>CTX SWITCHES</span><strong id="kpiSw">0</strong></div>
+            <div class="kpi-chip cyan"><span>TASKS STOLEN</span><strong id="kpiSteals">0</strong></div>
+            <div class="kpi-chip amber"><span>TLB SHOOTDOWNS</span><strong id="kpiTlb">0</strong></div>
+            <div class="kpi-chip crimson"><span>CoW FAULTS</span><strong id="kpiCow">0</strong></div>
+            <div class="kpi-chip emerald"><span>RCU EPOCH</span><strong id="kpiRcu">0</strong></div>
+          </div>
+        </div>
+
+        <div class="topology-stage">
+          <canvas id="siliconCanvas" width="900" height="330"></canvas>
+          <div class="canvas-legend">
+            <span><i class="leg-dot cyan"></i> S-MODE EXEC</span>
+            <span><i class="leg-dot crimson"></i> U-MODE / CoW</span>
+            <span><i class="leg-dot amber"></i> WORK-STEAL VECTOR</span>
+            <span><i class="leg-dot emerald"></i> CLINT IPI / SFENCE</span>
+            <span class="leg-hint">CLICK ANY HART NODE TO LOCK X-RAY INSPECTOR</span>
+          </div>
+        </div>
+
+        <!-- SELECTED HART REGISTER & DEQUE STRIP -->
+        <div class="hart-inspector" id="hartInspector">
+          <div class="hi-badge" id="hiTitle">HART-0 // tp=0x0</div>
+          <div class="hi-kv"><span>STATE</span><strong id="hiTask">WFI_IDLE</strong></div>
+          <div class="hi-kv"><span>PRIV / NOFF</span><strong id="hiPriv">S-MODE (noff=0)</strong></div>
+          <div class="hi-kv"><span>LOCAL TICKS</span><strong id="hiTicks">0</strong></div>
+          <div class="hi-kv"><span>CTX_SW / STEALS</span><strong id="hiSwSteal">0 / 0</strong></div>
+          <div class="hi-kv"><span>RCU DEPTH / QS</span><strong id="hiRcu">0 / GP#0</strong></div>
+          <div class="hi-kv hi-deque">
+            <span>CIRCULAR DEQUE</span>
+            <div class="deque-slots" id="hiDequeSlots">
+              <span class="dq-empty">EMPTY [WFI]</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BOTTOM: UNDER-THE-HOOD MECHANISM X-RAY LAB -->
+      <div class="panel xray-panel">
+        <div class="panel-header xray-header">
+          <div>
+            <span class="panel-tag">[SECTOR-C]</span>
+            <h2 class="panel-title">UNDER-THE-HOOD MECHANISM X-RAY</h2>
+          </div>
+          <nav class="xray-tabs" id="xrayTabs">
+            <button class="xray-tab active" data-tab="sched">01 // WORK-STEALING &amp; SWTCH.S</button>
+            <button class="xray-tab" data-tab="vm">02 // SV39 &amp; CoW FAULT PIPELINE</button>
+            <button class="xray-tab" data-tab="sync">03 // TICKET vs MCS &amp; RCU</button>
+            <button class="xray-tab" data-tab="mm">04 // BUDDY PMM &amp; MAGAZINES</button>
+            <button class="xray-tab" data-tab="io">05 // VIRTIO DMA &amp; PLIC</button>
+          </nav>
+        </div>
+
+        <div class="xray-body">
+          <!-- TAB 1: WORK-STEALING & SWTCH.S -->
+          <div class="xray-pane active" id="pane-sched">
+            <div class="pane-split">
+              <div class="mech-box">
+                <div class="mech-title">PER-HART DOUBLE-ENDED RUNQUEUES (LOCAL HEAD FIFO vs. REMOTE TAIL STEAL)</div>
+                <div id="liveDequesGrid" class="deques-grid"></div>
+                <div class="invariant-callout">
+                  <div class="inv-head">
+                    <span>CRITICAL SMP INVARIANT // DEFERRED POST-<code>swtch()</code> RE-ENQUEUE</span>
+                    <button class="mini-btn" id="btnStepSwtch">STEP CONTEXT SWITCH</button>
+                  </div>
+                  <div class="swtch-pipeline" id="swtchPipeline">
+                    <div class="sp-step active" data-step="0">1. <code>spin_lock(&amp;t-&gt;lock)</code> on Hart A (IRQs masked, <code>noff=1</code>)</div>
+                    <div class="sp-step" data-step="1">2. <code>t-&gt;state = RUNNABLE</code> (NOT pushed to <code>rqs[A]</code> yet!)</div>
+                    <div class="sp-step" data-step="2">3. <code>swtch(&amp;t-&gt;ctx, &amp;cpu-&gt;sched_ctx)</code> saves <code>ra, sp, s0..s11</code></div>
+                    <div class="sp-step" data-step="3">4. Now on scheduler stack: push <code>t</code> to <code>rqs[A].tail</code> &amp; release <code>t-&gt;lock</code></div>
+                  </div>
+                  <p class="inv-note" id="swtchExplain">
+                    Why? If Hart A enqueued <code>t</code> <em>before</em> vacating <code>t-&gt;kstack</code>, an idle thief Hart B could steal <code>t</code> and overwrite its stack frame while Hart A is still executing <code>swtch.S</code>!
+                  </p>
+                </div>
+              </div>
+
+              <div class="mech-box">
+                <div class="mech-title">
+                  <span>ACTIVE KERNEL THREAD &amp; USER PROCESS TABLE (<code>task_table[64]</code>)</span>
+                  <button class="mini-btn" id="btnRefreshTasks">SCAN @TASKS</button>
+                </div>
+                <div class="table-wrap">
+                  <table class="cyber-table">
+                    <thead>
+                      <tr>
+                        <th>TID</th>
+                        <th>DESIGNATION</th>
+                        <th>MODE</th>
+                        <th>STATE</th>
+                        <th>HART</th>
+                        <th>RUNS</th>
+                        <th>STOLEN</th>
+                      </tr>
+                    </thead>
+                    <tbody id="tasksTableBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: SV39 PAGING & CoW FAULT PIPELINE -->
+          <div class="xray-pane" id="pane-vm">
+            <div class="pane-split">
+              <div class="mech-box">
+                <div class="mech-title">SV39 3-LEVEL PAGE TABLE DECODER (39-BIT CANONICAL VA -&gt; PPN)</div>
+                <div class="va-controls">
+                  <input type="text" id="vaInput" class="cyber-input" value="0x3ffffff000" spellcheck="false" />
+                  <button class="mini-btn" data-va="0x0000000000">U-TEXT 0x0</button>
+                  <button class="mini-btn" data-va="0x3fffffe000">TRAPFRAME</button>
+                  <button class="mini-btn" data-va="0x3ffffff000">TRAMPOLINE</button>
+                  <button class="mini-btn" data-va="0x80000000">KERNBASE</button>
+                  <button class="mini-btn" data-va="0x10001000">VIRTIO0</button>
+                </div>
+                <div class="sv39-breakdown" id="sv39Breakdown"></div>
+                <div class="tlb-status-bar">
+                  <span>CLINT MSIP -&gt; <code>mtrapvec</code> -&gt; <code>SSIP</code> -&gt; <code>sfence.vma</code></span>
+                  <strong id="vmShootdownReadout">SHOOTDOWNS: 0 | RESCHED IPIs: 0</strong>
+                </div>
+              </div>
+
+              <div class="mech-box">
+                <div class="mech-title">
+                  <span>COPY-ON-WRITE (<code>PTE_COW</code> BIT 8) PAGE-FAULT STATE MACHINE</span>
+                  <button class="mini-btn" id="btnStepCow">STEP CoW FAULT</button>
+                </div>
+                <div class="cow-stages" id="cowStages">
+                  <div class="cow-stage active" data-cstep="0">
+                    <span class="cs-num">S1</span>
+                    <div>
+                      <strong>PARENT WRITABLE FRAME</strong>
+                      <p>Parent maps VA <code>0x1000</code> -&gt; PA <code>0x87f42000</code> with <code>PTE_U | PTE_R | PTE_W</code>, <code>refcnt = 1</code>.</p>
+                    </div>
+                  </div>
+                  <div class="cow-stage" data-cstep="1">
+                    <span class="cs-num">S2</span>
+                    <div>
+                      <strong><code>SYS_fork()</code> -&gt; <code>uvm_copy_cow()</code></strong>
+                      <p>Clears <code>PTE_W</code>, sets software <code>PTE_COW (1&lt;&lt;8)</code> in both pagetables, bumps atomic <code>refcnt = 2</code>, shoots down TLBs.</p>
+                    </div>
+                  </div>
+                  <div class="cow-stage" data-cstep="2">
+                    <span class="cs-num">S3</span>
+                    <div>
+                      <strong>U-MODE STORE -&gt; <code>EXC_STORE_PAGE_FAULT (scause=15)</code></strong>
+                      <p>Hardware traps into <code>trampoline.S:uservec</code>, swaps <code>satp</code> to kernel, jumps to <code>usertrap()</code> with <code>stval = fault_va</code>.</p>
+                    </div>
+                  </div>
+                  <div class="cow-stage" data-cstep="3">
+                    <span class="cs-num">S4</span>
+                    <div>
+                      <strong><code>uvm_handle_cow_fault()</code> FRAME SPLIT</strong>
+                      <p>Under <code>cow_lock</code>: allocates fresh 4 KiB page via Buddy PMM, copies 4096 B, maps <code>PTE_W</code> (clears <code>PTE_COW</code>), decrements old <code>refcnt</code>, executes <code>sfence.vma</code>.</p>
+                    </div>
+                  </div>
+                </div>
+                <div class="cow-live-footer">
+                  LIVE KERNEL CoW FAULTS INTERCEPTED: <strong id="vmCowTotal">0</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: TICKET vs MCS SPINLOCKS & EPOCH RCU -->
+          <div class="xray-pane" id="pane-sync">
+            <div class="pane-split">
+              <div class="mech-box">
+                <div class="mech-title">LOCK CONTENTION ARCHITECTURE: GLOBAL TICKET vs. 64B MCS QUEUE</div>
+                <div class="lock-compare">
+                  <div class="lock-card crimson-border">
+                    <div class="lc-head">FIFO TICKET SPINLOCK (<code>spinlock.c</code>)</div>
+                    <div class="lc-diagram">
+                      <code>amoadd.w next_ticket</code> -&gt; ALL waiting harts spin on <strong>ONE shared cache line</strong> (<code>now_serving</code>). Every <code>spin_unlock()</code> invalidates L1 caches across all N cores (O(N) bus storm).
+                    </div>
+                    <div class="lc-bar-wrap">
+                      <div class="lc-bar ticket" id="barTicket" style="width: 75%"></div>
+                    </div>
+                    <div class="lc-cycles" id="lblTicketCyc">Awaiting DIR-02 benchmark...</div>
+                  </div>
+
+                  <div class="lock-card emerald-border">
+                    <div class="lc-head">MCS CACHE-LOCAL QUEUE LOCK (<code>mcs_lock.c</code>)</div>
+                    <div class="lc-diagram">
+                      <code>amoswap.d tail, &amp;my_node</code> -&gt; Each waiting hart spins on its <strong>own 64B-aligned local node</strong> (<code>my_node.locked</code>). Unlock signals ONLY <code>next-&gt;locked = 0</code> (O(1) coherence transfer).
+                    </div>
+                    <div class="lc-bar-wrap">
+                      <div class="lc-bar mcs" id="barMcs" style="width: 48%"></div>
+                    </div>
+                    <div class="lc-cycles" id="lblMcsCyc">Awaiting DIR-02 benchmark...</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="mech-box">
+                <div class="mech-title">EPOCH-BASED READ-COPY-UPDATE (<code>rcu.c</code>) GRACE-PERIOD MATRIX</div>
+                <div class="rcu-header-stats">
+                  <div>COMPLETED GP: <strong id="rcuGpDone">0</strong></div>
+                  <div>REQUESTED GP: <strong id="rcuGpReq">0</strong></div>
+                  <div>GP STATE: <strong id="rcuGpState">IDLE</strong></div>
+                </div>
+                <div class="rcu-hart-matrix" id="rcuHartMatrix"></div>
+                <div class="inv-note">
+                  <code>rcu_read_lock()</code> increments per-hart <code>read_depth</code> with <strong>zero atomic instructions or shared cache writes</strong>. Writers wait until every online hart passes a quiescent state (<code>gp_qs_mask == gp_target_mask</code>) before reclaiming old epochs.
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 4: BINARY BUDDY PMM & PER-CPU SLAB MAGAZINES -->
+          <div class="xray-pane" id="pane-mm">
+            <div class="pane-split">
+              <div class="mech-box">
+                <div class="mech-title">
+                  <span>BINARY BUDDY PHYSICAL ALLOCATOR (ORDERS 0..10 // 4 KiB..4 MiB)</span>
+                  <span class="mono-accent" id="pmmFreeSummary">FREE: -- / -- PAGES</span>
+                </div>
+                <div class="buddy-pyramid" id="buddyPyramid"></div>
+                <div class="buddy-xor-calc">
+                  <span>BUDDY XOR FORMULA: <code>buddy_idx = idx ^ (1 &lt;&lt; order)</code></span>
+                  <span id="buddyCalcSample">PA 0x80200000 (Ord 2: 16 KiB) &lt;-&gt; Buddy 0x80204000</span>
+                </div>
+              </div>
+
+              <div class="mech-box">
+                <div class="mech-title">
+                  <span>PER-HART LOCKLESS SLAB MAGAZINES (16 B .. 2048 B)</span>
+                  <span class="mono-accent" id="kallocHitRate">FAST-PATH HIT RATE: --%</span>
+                </div>
+                <div class="mag-heatmap" id="magHeatmap"></div>
+                <div class="kalloc-footer">
+                  <span>FAST HITS: <strong id="kaHits">0</strong></span>
+                  <span>SLAB REFILLS: <strong id="kaRefills">0</strong></span>
+                  <span>ACTIVE OBJS: <strong id="kaActive">0</strong></span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 5: VIRTIO-MMIO DMA & PLIC INTERRUPTS -->
+          <div class="xray-pane" id="pane-io">
+            <div class="pane-split">
+              <div class="mech-box">
+                <div class="mech-title">VIRTIO-MMIO v2 SPLIT VIRTQUEUE (CHAINED 3-DESCRIPTOR DMA RING)</div>
+                <div class="virtio-chain" id="virtioChain">
+                  <div class="vdesc-node">
+                    <div class="vd-tag">DESC [0] // NEXT</div>
+                    <div class="vd-body">16B <code>virtio_blk_req</code><br/><code>type: IN/OUT, sector</code></div>
+                  </div>
+                  <div class="vdesc-arrow">-&gt;</div>
+                  <div class="vdesc-node">
+                    <div class="vd-tag">DESC [1] // DMA</div>
+                    <div class="vd-body">512B Physical Buffer<br/><code>fs.img</code> Sector Payload</div>
+                  </div>
+                  <div class="vdesc-arrow">-&gt;</div>
+                  <div class="vdesc-node">
+                    <div class="vd-tag">DESC [2] // WRITE</div>
+                    <div class="vd-body">1B Device Status<br/><code>0x00 == VIRTIO_OK</code></div>
+                  </div>
+                  <div class="vdesc-arrow">-&gt;</div>
+                  <div class="vdesc-node plic-node">
+                    <div class="vd-tag">PLIC 0x0c000000</div>
+                    <div class="vd-body">IRQ 1 Claim/Complete<br/><code>sched_wakeup()</code></div>
+                  </div>
+                </div>
+                <div class="kalloc-footer">
+                  <span>SECTOR READS: <strong id="vioReads">0</strong></span>
+                  <span>SECTOR WRITES: <strong id="vioWrites">0</strong></span>
+                  <span>PLIC IRQ-1 COUNT: <strong id="vioIrqs">0</strong></span>
+                  <span>LAST SECTOR: <strong id="vioSector">0</strong></span>
+                </div>
+              </div>
+
+              <div class="mech-box">
+                <div class="mech-title">LAST DMA SECTOR CRYPTO-SEAL &amp; HEX INSPECTOR</div>
+                <pre class="hex-dump" id="virtioHexDump">AWAITING DIR-08 VIRTIO-MMIO DMA PROBE...
+[CLICK "DIR-08 // VIRTIO-MMIO DMA SECTOR SEAL" ON LEFT DECK TO WRITE &amp; VERIFY SECTOR]</pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT COLUMN: REAL-TIME OSCILLOSCOPES, HARDWARE EVENTS & UART0 TERMINAL -->
+    <aside class="col-right">
+      <div class="panel scope-panel">
+        <div class="panel-header">
+          <div>
+            <span class="panel-tag">[SECTOR-D]</span>
+            <h2 class="panel-title">SUBSTRATE FLUX WAVEFORMS</h2>
+          </div>
+          <span class="panel-sub">5.5 HZ @TELEM</span>
+        </div>
+        <canvas id="fluxCanvas" width="360" height="128"></canvas>
+        <div class="scope-legend">
+          <span class="cyan">CTX_SW/s: <strong id="rateSw">0</strong></span>
+          <span class="amber">STEALS+IPI/s: <strong id="rateIpi">0</strong></span>
+          <span class="emerald">SLAB_HITS/s: <strong id="rateHits">0</strong></span>
+        </div>
+      </div>
+
+      <div class="panel events-panel">
+        <div class="panel-header">
+          <div>
+            <span class="panel-tag">[SECTOR-E]</span>
+            <h2 class="panel-title">INTERCEPTED @EVENT AUDIT</h2>
+          </div>
+          <span class="panel-sub" id="eventCountBadge">0 EVENTS</span>
+        </div>
+        <div class="event-feed" id="eventFeed">
+          <div class="event-empty">Trigger any directive to capture bare-metal RV64 cycle telemetry.</div>
+        </div>
+      </div>
+
+      <div class="panel uart-panel">
+        <div class="panel-header">
+          <div>
+            <span class="panel-tag">[UART0 // 0x10000000]</span>
+            <h2 class="panel-title">NS16550A SERIAL CONSOLE</h2>
+          </div>
+          <button class="mini-btn" id="btnClearConsole">PURGE</button>
+        </div>
+        <div class="uart-log" id="uartLog"></div>
+        <form class="uart-input-row" id="uartForm">
+          <span class="uart-prompt">overseer&gt;</span>
+          <input
+            type="text"
+            id="uartInput"
+            placeholder="help | steal | lockwar | rcu | tlb | cow | matmul | buddy | disk"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button type="submit" class="mini-btn send-btn">TX</button>
+        </form>
+      </div>
+    </aside>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

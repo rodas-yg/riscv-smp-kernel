@@ -43,6 +43,19 @@ void rcu_process_callbacks(void);
 
 uint64_t rcu_get_gp_seq(void);
 
+struct rcu_snapshot {
+    uint64_t completed_gp;
+    uint64_t requested_gp;
+    bool     gp_active;
+    uint32_t gp_target_mask;
+    uint32_t gp_qs_mask;
+    uint32_t pending_mask;
+    int      read_depth[NCPU];
+    uint64_t qs_seen_gp[NCPU];
+};
+
+void rcu_get_snapshot(struct rcu_snapshot *out);
+
 /* Safe pointer publication & consumption helpers */
 #define rcu_assign_pointer(p, v) \
     __atomic_store_n(&(p), (v), __ATOMIC_RELEASE)

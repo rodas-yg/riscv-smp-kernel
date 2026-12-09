@@ -25,6 +25,7 @@ static uintptr_t shootdown_va;
 static bool      shootdown_flush_all;
 static uint32_t  shootdown_ack_mask;
 static uint64_t  total_shootdowns;
+static uint64_t  total_resched_ipis;
 
 void ipi_init(void)
 {
@@ -36,12 +37,17 @@ void ipi_init(void)
     __atomic_store_n(&shootdown_flush_all, false, __ATOMIC_RELAXED);
     __atomic_store_n(&shootdown_ack_mask, 0U, __ATOMIC_RELAXED);
     __atomic_store_n(&total_shootdowns, 0ULL, __ATOMIC_RELEASE);
+    __atomic_store_n(&total_resched_ipis, 0ULL, __ATOMIC_RELEASE);
 }
 
 void ipi_send(int target_hart, uint32_t cmd_mask)
 {
     if (target_hart < 0 || target_hart >= NCPU || cmd_mask == 0U) {
         return;
+    }
+
+    if ((cmd_mask & IPI_CMD_RESCHEDULE) != 0U) {
+        __atomic_fetch_add(&total_resched_ipis, 1ULL, __ATOMIC_RELAXED);
     }
 
     __atomic_fetch_or(&ipi_mboxes[target_hart].pending_cmds,
@@ -166,4 +172,9 @@ void ipi_tlb_shootdown_all(uintptr_t va, bool flush_all)
 uint64_t ipi_get_shootdown_count(void)
 {
     return __atomic_load_n(&total_shootdowns, __ATOMIC_ACQUIRE);
+}
+
+uint64_t ipi_get_resched_count(void)
+{
+    return __atomic_load_n(&total_resched_ipis, __ATOMIC_ACQUIRE);
 }

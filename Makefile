@@ -56,6 +56,7 @@ KERNEL_C_SRCS := \
 	kernel/proc/syscall.c \
 	kernel/dev/plic.c \
 	kernel/dev/virtio_blk.c \
+	kernel/monitor.c \
 	user/initcode.c
 
 KERNEL_OBJS := \
@@ -76,7 +77,7 @@ QEMU_OPTS := -machine virt -accel tcg,thread=multi -bios none -smp $(SMP) -m $(M
              -drive file=$(FS_IMG),if=none,format=raw,id=x0 \
              -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0
 
-.PHONY: all test test-host syntax-check qemu qemu-gdb check-tools clean
+.PHONY: all test test-host syntax-check qemu qemu-gdb frontend check-tools clean
 
 all: check-tools $(KERNEL_ELF) $(KERNEL_ASM_DUMP)
 
@@ -147,6 +148,9 @@ test-host:
 		-DHOST_SMP_TEST -DHOST_HARTS=$(SMP) -DSMP_HARTS=$(SMP) -Iinclude \
 		$(HOST_TEST_SRCS) -o $(HOST_TEST_BIN)
 	./$(HOST_TEST_BIN)
+
+frontend: check-tools $(KERNEL_ELF) $(FS_IMG)
+	python3 frontend/server.py --port $(or $(PORT),8080) --smp $(SMP)
 
 clean:
 	rm -rf $(BUILD)

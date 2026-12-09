@@ -28,4 +28,16 @@ void  kfree(void *ptr);
 
 void  kalloc_get_stats(struct kalloc_stats *out);
 
+struct kalloc_detailed_stats {
+    uint64_t cpu_fast_hits;
+    uint64_t slab_refills;
+    uint64_t active_objects;
+    uint64_t per_hart_hits[NCPU];
+    uint64_t per_hart_refills[NCPU];
+    uint32_t mag_counts[NCPU][KALLOC_NUM_CLASSES];
+    uint64_t slab_free[KALLOC_NUM_CLASSES];
+};
+
+void  kalloc_get_detailed_stats(struct kalloc_detailed_stats *out);
+
 #endif /* RISCV_SMP_KALLOC_H */

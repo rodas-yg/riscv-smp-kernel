@@ -126,7 +126,11 @@ static struct {
     struct virtio_blk_req  ops[VIRTIO_NUM];
 } disk;
 
-static volatile bool virtio_present = false;
+static volatile bool     virtio_present     = false;
+static volatile uint64_t virtio_stat_reads  = 0ULL;
+static volatile uint64_t virtio_stat_writes = 0ULL;
+static volatile uint64_t virtio_stat_irqs   = 0ULL;
+static volatile uint64_t virtio_last_sector = 0ULL;
 
 bool virtio_blk_is_present(void)
 {
@@ -444,6 +448,13 @@ int virtio_blk_rw(uint64_t sector, void *buf, uint32_t sector_count, bool write)
     if (timed_out || status_byte != 0U) {
         return -1;
     }
+
+    __atomic_store_n(&virtio_last_sector, sector, __ATOMIC_RELAXED);
+    if (write) {
+        __atomic_fetch_add(&virtio_stat_writes, (uint64_t)sector_count, __ATOMIC_RELAXED);
+    } else {
+        __atomic_fetch_add(&virtio_stat_reads, (uint64_t)sector_count, __ATOMIC_RELAXED);
+    }
     return 0;
 }
 
@@ -453,6 +464,7 @@ void virtio_blk_intr(void)
         return;
     }
 
+    __atomic_fetch_add(&virtio_stat_irqs, 1ULL, __ATOMIC_RELAXED);
     spin_lock(&disk.lock);
 
     uint32_t intr_stat = VIRTIO_REG(VIRTIO_MMIO_INTERRUPT_STATUS);
@@ -463,4 +475,26 @@ void virtio_blk_intr(void)
     virtio_blk_reap_locked();
 
     spin_unlock(&disk.lock);
+}
+
+void virtio_blk_get_stats(struct virtio_blk_stats *out)
+{
+    if (out == NULL) {
+        return;
+    }
+    out->present     = virtio_blk_is_present();
+    out->reads       = __atomic_load_n(&virtio_stat_reads, __ATOMIC_RELAXED);
+    out->writes      = __atomic_load_n(&virtio_stat_writes, __ATOMIC_RELAXED);
+    out->irqs        = __atomic_load_n(&virtio_stat_irqs, __ATOMIC_RELAXED);
+    out->last_sector = __atomic_load_n(&virtio_last_sector, __ATOMIC_RELAXED);
+
+    uint32_t mask = 0U;
+    if (out->present) {
+        for (uint32_t i = 0; i < VIRTIO_NUM; i++) {
+            if (__atomic_load_n(&disk.info[i].inflight, __ATOMIC_RELAXED)) {
+                mask |= (1U << i);
+            }
+        }
+    }
+    out->inflight_mask = mask;
 }

@@ -18,6 +18,7 @@
 #include "plic.h"
 #include "virtio.h"
 #include "parallel.h"
+#include "monitor.h"
 
 /* Defined in kernel/trap/trap.S */
 extern void mtrapvec(void);
@@ -47,12 +48,15 @@ static volatile uint32_t smp_boot_released = 0;
  */
 __attribute__((weak)) void kernel_run_tests(void)
 {
-    if (cpuid() == 0 && user_initcode_size > 0) {
-        struct task *init = proc_create_user(user_initcode, user_initcode_size, "init");
-        if (init != NULL) {
-            kprintf("[boot] spawned user-mode init process (pid=%d, size=%lu B)\n",
-                    init->tid, (uint64_t)user_initcode_size);
+    if (cpuid() == 0) {
+        if (user_initcode_size > 0) {
+            struct task *init = proc_create_user(user_initcode, user_initcode_size, "init");
+            if (init != NULL) {
+                kprintf("[boot] spawned user-mode init process (pid=%d, size=%lu B)\n",
+                        init->tid, (uint64_t)user_initcode_size);
+            }
         }
+        monitor_start();
     }
 }
 

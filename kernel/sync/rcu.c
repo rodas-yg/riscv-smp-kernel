@@ -409,3 +409,24 @@ uint64_t rcu_get_gp_seq(void)
 {
     return __atomic_load_n(&rcu_ctrl.completed_gp, __ATOMIC_ACQUIRE);
 }
+
+void rcu_get_snapshot(struct rcu_snapshot *out)
+{
+    if (out == NULL) {
+        return;
+    }
+
+    spin_lock(&rcu_ctrl.lock);
+    out->completed_gp   = rcu_ctrl.completed_gp;
+    out->requested_gp   = rcu_ctrl.requested_gp;
+    out->gp_active      = rcu_ctrl.gp_active;
+    out->gp_target_mask = rcu_ctrl.gp_target_mask;
+    out->gp_qs_mask     = rcu_ctrl.gp_qs_mask;
+    out->pending_mask   = __atomic_load_n(&rcu_ctrl.pending_mask, __ATOMIC_RELAXED);
+    spin_unlock(&rcu_ctrl.lock);
+
+    for (int h = 0; h < NCPU; h++) {
+        out->read_depth[h] = __atomic_load_n(&rcu_cpus[h].read_depth, __ATOMIC_RELAXED);
+        out->qs_seen_gp[h] = __atomic_load_n(&rcu_cpus[h].qs_seen_gp, __ATOMIC_RELAXED);
+    }
+}
