@@ -36,8 +36,10 @@ class QemuOverseerBridge:
 
         self.boot_time = 0.0
         self.stream_armed = False
+        self.latest_arch: dict | None = None
         self.latest_telem: dict | None = None
         self.latest_tasks: list = []
+        self.telem_history: deque = deque(maxlen=120)
         self.recent_events: deque = deque(maxlen=60)
         self.console_lines: deque = deque(maxlen=400)
         self.subscribers: set[queue.Queue] = set()
@@ -133,8 +135,10 @@ class QemuOverseerBridge:
             ]
 
             with self.state_lock:
+                self.latest_arch = None
                 self.latest_telem = None
                 self.latest_tasks = []
+                self.telem_history = deque(maxlen=120)
                 self.stream_armed = False
 
             try:
@@ -200,7 +204,7 @@ class QemuOverseerBridge:
             except Exception as exc:
                 return False, str(exc)
 
-        if clean not in ("telem", "tasks", "status"):
+        if clean not in ("telem", "tasks", "status", "arch"):
             stamp = time.strftime("%H:%M:%S")
             entry = {"ts": stamp, "line": f"overseer> {clean}", "source": "tx"}
             with self.state_lock:
@@ -219,6 +223,17 @@ class QemuOverseerBridge:
                 if not line:
                     continue
 
+                if line.startswith("@ARCH "):
+                    body = line[6:].strip()
+                    try:
+                        arch = json.loads(body)
+                        with self.state_lock:
+                            self.latest_arch = arch
+                        self.broadcast("arch", arch)
+                    except json.JSONDecodeError:
+                        pass
+                    continue
+
                 if line.startswith("@TELEM "):
                     body = line[7:].strip()
                     try:
@@ -226,6 +241,7 @@ class QemuOverseerBridge:
                         telem["host_ts"] = time.time()
                         with self.state_lock:
                             self.latest_telem = telem
+                            self.telem_history.append(telem)
                         self.broadcast("telem", telem)
                     except json.JSONDecodeError:
                         pass
@@ -289,10 +305,19 @@ class QemuOverseerBridge:
         with self.state_lock:
             return {
                 "status": self.get_status_summary(),
+                "arch": self.latest_arch,
                 "telem": self.latest_telem,
                 "tasks": self.latest_tasks,
                 "events": list(self.recent_events),
                 "console": list(self.console_lines)[-120:],
+                "history": list(self.telem_history)[-60:],
+            }
+
+    def get_history_snapshot(self) -> dict:
+        with self.state_lock:
+            return {
+                "history": list(self.telem_history),
+                "arch": self.latest_arch,
             }
 
 
@@ -339,6 +364,10 @@ class OverseerHTTPHandler(BaseHTTPRequestHandler):
 
         if path == "/api/state":
             self._send_json(HTTPStatus.OK, BRIDGE.get_full_snapshot())
+            return
+
+        if path == "/api/history":
+            self._send_json(HTTPStatus.OK, BRIDGE.get_history_snapshot())
             return
 
         if path == "/api/events":

@@ -5,8 +5,8 @@
  *
  * Runs as an interactive preemptive kernel thread ("ovsr_daemon") inside the
  * RISC-V SMP work-stealing scheduler. Streams atomic single-line JSON frames
- * (@TELEM, @TASKS, @EVENT) over NS16550A UART0 and dispatches live multi-hart
- * hardware stress directives triggered from the serial console or web bridge.
+ * (@ARCH, @TELEM, @TASKS, @EVENT) over NS16550A UART0 and dispatches live
+ * multi-hart hardware stress directives triggered from serial or web bridge.
  */
 
 #include "types.h"
@@ -29,8 +29,24 @@ extern struct spinlock   tick_lock;
 extern volatile uint64_t global_ticks;
 extern const uint8_t     user_initcode[];
 extern const size_t      user_initcode_size;
+extern pagetable_t       kernel_pagetable;
+extern volatile uint32_t hart_irq_flags[NCPU];
 
-#define MON_BUF_CAP         3584U
+/* Linker layout boundaries (linker/virt.ld) & trap vectors (kernel/trap/trap.S) */
+extern char _entry[];
+extern char _trampoline[];
+extern char etext[];
+extern char erodata[];
+extern char edata[];
+extern char __bss_start[];
+extern char __bss_end[];
+extern char __stacks_start[];
+extern char __stacks_end[];
+extern char __kernel_end[];
+extern void mtrapvec(void);
+extern void kernelvec(void);
+
+#define MON_BUF_CAP         6144U
 #define MON_CMD_CAP         96U
 #define MON_TELEM_TICKS     18UL    /* ~180 ms (5.5 Hz) live telemetry stream */
 
@@ -217,9 +233,43 @@ static void mon_emit_telemetry(void)
         hart_limit = NCPU;
     }
 
+    uintptr_t h_kstack[NCPU];
+    uint32_t  h_slice[NCPU];
+    uintptr_t h_pt[NCPU];
+    uint32_t  h_irq[NCPU];
+
     for (int h = 0; h < hart_limit; h++) {
         total_sw += hsnaps[h].ctx_switches;
         total_st += hsnaps[h].steals_done;
+
+        const struct task *cur_t = NULL;
+        if (hsnaps[h].current_tid > 0) {
+            for (int i = 0; i < MAX_TASKS; i++) {
+                enum task_state st = __atomic_load_n(&table[i].state, __ATOMIC_RELAXED);
+                if (st != TASK_UNUSED && table[i].tid == hsnaps[h].current_tid) {
+                    cur_t = &table[i];
+                    break;
+                }
+            }
+        }
+
+        if (cur_t != NULL && cur_t->kstack_base != 0UL) {
+            h_kstack[h] = cur_t->kstack_base;
+        } else {
+            h_kstack[h] = (uintptr_t)__stacks_start + (uintptr_t)h * (uintptr_t)TASK_KSTACK_SIZE;
+        }
+
+        h_slice[h] = (cur_t != NULL)
+                     ? __atomic_load_n(&cur_t->slice_ticks, __ATOMIC_RELAXED)
+                     : 0U;
+
+        if (cur_t != NULL && cur_t->is_user && cur_t->pagetable != NULL) {
+            h_pt[h] = (uintptr_t)cur_t->pagetable;
+        } else {
+            h_pt[h] = (uintptr_t)kernel_pagetable;
+        }
+
+        h_irq[h] = __atomic_load_n(&hart_irq_flags[h], __ATOMIC_RELAXED);
     }
 
     spin_lock(&mon_emit_lock);
@@ -232,7 +282,10 @@ static void mon_emit_telemetry(void)
     mb_puts(b, ",\"mtime\":");         mb_putu(b, r_time());
     mb_puts(b, ",\"online_harts\":");  mb_putu(b, online_n);
     mb_puts(b, ",\"online_mask\":");   mb_putu(b, sched_online_hart_mask());
-    mb_puts(b, ",\"satp\":\"0x");      mb_puthex(b, r_satp(), 16); mb_putc(b, '"');
+    mb_puts(b, ",\"satp\":\"0x");      mb_puthex(b, r_satp(), 16);    mb_putc(b, '"');
+    mb_puts(b, ",\"sstatus\":\"0x");   mb_puthex(b, r_sstatus(), 16); mb_putc(b, '"');
+    mb_puts(b, ",\"sie\":\"0x");       mb_puthex(b, r_sie(), 4);      mb_putc(b, '"');
+    mb_puts(b, ",\"stvec\":\"0x");     mb_puthex(b, r_stvec(), 16);   mb_putc(b, '"');
     mb_puts(b, ",\"cow_faults\":");    mb_putu(b, vm_get_cow_fault_count());
     mb_puts(b, ",\"tlb_shootdowns\":");mb_putu(b, ipi_get_shootdown_count());
     mb_puts(b, ",\"resched_ipis\":");  mb_putu(b, ipi_get_resched_count());
@@ -326,9 +379,76 @@ static void mon_emit_telemetry(void)
             if (q > 0U) mb_putc(b, ',');
             mb_putd(b, hsnaps[h].rq_tids[q]);
         }
-        mb_puts(b, "]}");
+        mb_putc(b, ']');
+        mb_puts(b, ",\"kstack\":\"0x"); mb_puthex(b, h_kstack[h], 8); mb_putc(b, '"');
+        mb_puts(b, ",\"slice\":");      mb_putu(b, h_slice[h]);
+        mb_puts(b, ",\"pt\":\"0x");     mb_puthex(b, h_pt[h], 8);     mb_putc(b, '"');
+        mb_puts(b, ",\"irq_flags\":");  mb_putu(b, h_irq[h]);
+        mb_putc(b, '}');
     }
     mb_puts(b, "]}\n");
+
+    uart_puts(b->data);
+    spin_unlock(&mon_emit_lock);
+}
+
+static void mon_emit_arch(void)
+{
+    uint32_t online_n = sched_online_harts();
+
+    spin_lock(&mon_emit_lock);
+    struct mon_buf *b = &g_emit_buf;
+    mb_reset(b);
+
+    mb_puts(b, "@ARCH {");
+    mb_puts(b, "\"isa\":\"RV64GC (IMAFDC_Zicsr_Zifencei)\"");
+    mb_puts(b, ",\"mmu\":\"Sv39 (3-Level, 39-bit VA, 56-bit PA)\"");
+    mb_puts(b, ",\"machine\":\"QEMU riscv64 virt (MTTCG, -bios none)\"");
+    mb_puts(b, ",\"smp_harts\":");       mb_putu(b, online_n);
+    mb_puts(b, ",\"ncpu_max\":");        mb_putu(b, NCPU);
+    mb_puts(b, ",\"quantum_ticks\":");   mb_putu(b, SCHED_QUANTUM_TICKS);
+    mb_puts(b, ",\"page_size\":");       mb_putu(b, PAGE_SIZE);
+    mb_puts(b, ",\"kstack_size\":");     mb_putu(b, TASK_KSTACK_SIZE);
+    mb_puts(b, ",\"mcs_align\":64");
+    mb_puts(b, ",\"buddy_max_order\":"); mb_putu(b, PMM_MAX_ORDER);
+    mb_puts(b, ",\"slab_classes\":[16,32,64,128,256,512,1024,2048]");
+    mb_puts(b, ",\"syscalls_count\":12");
+
+    mb_puts(b, ",\"csrs\":{");
+    mb_puts(b, "\"satp\":\"0x");       mb_puthex(b, r_satp(), 16);                       mb_putc(b, '"');
+    mb_puts(b, ",\"sstatus\":\"0x");   mb_puthex(b, r_sstatus(), 16);                    mb_putc(b, '"');
+    mb_puts(b, ",\"sie\":\"0x");       mb_puthex(b, r_sie(), 4);                         mb_putc(b, '"');
+    mb_puts(b, ",\"stvec\":\"0x");     mb_puthex(b, r_stvec(), 16);                      mb_putc(b, '"');
+    mb_puts(b, ",\"mtrapvec\":\"0x");  mb_puthex(b, (uint64_t)(uintptr_t)mtrapvec, 16);  mb_putc(b, '"');
+    mb_puts(b, ",\"kernelvec\":\"0x"); mb_puthex(b, (uint64_t)(uintptr_t)kernelvec, 16); mb_putc(b, '"');
+    mb_putc(b, '}');
+
+    mb_puts(b, ",\"memmap\":{");
+    mb_puts(b, "\"finisher\":\"0x");       mb_puthex(b, QEMU_TEST_FINISHER, 8);                  mb_putc(b, '"');
+    mb_puts(b, ",\"clint\":\"0x");         mb_puthex(b, CLINT_BASE, 8);                          mb_putc(b, '"');
+    mb_puts(b, ",\"plic\":\"0x");          mb_puthex(b, PLIC_BASE, 8);                           mb_putc(b, '"');
+    mb_puts(b, ",\"uart0\":\"0x");         mb_puthex(b, UART0_BASE, 8);                          mb_putc(b, '"');
+    mb_puts(b, ",\"virtio0\":\"0x");       mb_puthex(b, VIRTIO0_BASE, 8);                        mb_putc(b, '"');
+    mb_puts(b, ",\"kernbase\":\"0x");      mb_puthex(b, (uint64_t)(uintptr_t)_entry, 8);         mb_putc(b, '"');
+    mb_puts(b, ",\"trampoline_pa\":\"0x"); mb_puthex(b, (uint64_t)(uintptr_t)_trampoline, 8);    mb_putc(b, '"');
+    mb_puts(b, ",\"etext\":\"0x");         mb_puthex(b, (uint64_t)(uintptr_t)etext, 8);          mb_putc(b, '"');
+    mb_puts(b, ",\"erodata\":\"0x");       mb_puthex(b, (uint64_t)(uintptr_t)erodata, 8);        mb_putc(b, '"');
+    mb_puts(b, ",\"edata\":\"0x");         mb_puthex(b, (uint64_t)(uintptr_t)edata, 8);          mb_putc(b, '"');
+    mb_puts(b, ",\"bss_start\":\"0x");     mb_puthex(b, (uint64_t)(uintptr_t)__bss_start, 8);    mb_putc(b, '"');
+    mb_puts(b, ",\"bss_end\":\"0x");       mb_puthex(b, (uint64_t)(uintptr_t)__bss_end, 8);      mb_putc(b, '"');
+    mb_puts(b, ",\"stacks_start\":\"0x");  mb_puthex(b, (uint64_t)(uintptr_t)__stacks_start, 8); mb_putc(b, '"');
+    mb_puts(b, ",\"stacks_end\":\"0x");    mb_puthex(b, (uint64_t)(uintptr_t)__stacks_end, 8);   mb_putc(b, '"');
+    mb_puts(b, ",\"kernel_end\":\"0x");    mb_puthex(b, (uint64_t)(uintptr_t)__kernel_end, 8);   mb_putc(b, '"');
+    mb_puts(b, ",\"phystop\":\"0x");       mb_puthex(b, PHYSTOP, 8);                             mb_putc(b, '"');
+    mb_puts(b, ",\"trapframe_va\":\"0x");  mb_puthex(b, TRAPFRAME, 8);                           mb_putc(b, '"');
+    mb_puts(b, ",\"trampoline_va\":\"0x"); mb_puthex(b, TRAMPOLINE, 8);                          mb_putc(b, '"');
+    mb_puts(b, ",\"maxva\":\"0x");         mb_puthex(b, MAXVA, 8);                               mb_putc(b, '"');
+    mb_putc(b, '}');
+
+    mb_puts(b, ",\"irqs\":{\"virtio0\":"); mb_putu(b, VIRTIO0_IRQ);
+    mb_puts(b, ",\"uart0\":");             mb_putu(b, UART0_IRQ);
+    mb_puts(b, ",\"timer_cycles\":");      mb_putu(b, TIMER_INTERVAL_CYCLES);
+    mb_puts(b, "}}\n");
 
     uart_puts(b->data);
     spin_unlock(&mon_emit_lock);
@@ -1050,6 +1170,7 @@ static void mon_handle_command(const char *cmd)
 
     if (str_eq(cmd, "help")) {
         kprintf("\n--- PANOPTICON-RV64 // OVERSEER KERNEL DIRECTIVES ---\n");
+        kprintf("  arch           : Emit @ARCH bare-metal hardware & linker map JSON\n");
         kprintf("  telem / status : Emit full @TELEM JSON hardware snapshot\n");
         kprintf("  tasks          : Emit @TASKS table of kernel & user threads\n");
         kprintf("  stream on|off  : Toggle live 5.5 Hz @TELEM serial telemetry\n");
@@ -1061,6 +1182,8 @@ static void mon_handle_command(const char *cmd)
         kprintf("  matmul         : Fork-join parallel matrix multiply engine\n");
         kprintf("  buddy          : Binary Buddy split/coalesce & slab magazine surge\n");
         kprintf("  disk           : VirtIO-MMIO chained 3-descriptor DMA sector probe\n\n");
+    } else if (str_eq(cmd, "arch")) {
+        mon_emit_arch();
     } else if (str_eq(cmd, "telem") || str_eq(cmd, "status")) {
         mon_emit_telemetry();
     } else if (str_eq(cmd, "tasks")) {
@@ -1068,6 +1191,7 @@ static void mon_handle_command(const char *cmd)
     } else if (str_eq(cmd, "stream on")) {
         __atomic_store_n(&g_stream_enabled, true, __ATOMIC_RELEASE);
         kprintf("[overseer] live @TELEM stream ENABLED\n");
+        mon_emit_arch();
         mon_emit_telemetry();
         mon_emit_tasks();
     } else if (str_eq(cmd, "stream off")) {
@@ -1108,6 +1232,7 @@ static void overseer_daemon_thread(void *arg)
 
     kprintf("[overseer] PANOPTICON-RV64 Silicon Overseer online on hart %d (type 'help' or attach frontend)\n",
             cpuid());
+    mon_emit_arch();
     mon_emit_telemetry();
 
     for (;;) {

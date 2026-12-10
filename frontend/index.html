@@ -7,6 +7,37 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body class="crt-enabled">
+  <!-- ====================================================================
+       FULL-VIEWPORT DYSTOPIAN SILICON & HARDWARE SCHEMATIC BACKGROUND LAYER
+       ==================================================================== -->
+  <canvas id="dystopianBgCanvas" class="dystopian-bg-canvas" aria-hidden="true"></canvas>
+  <div class="hw-backdrop-hud" id="hwBackdropHud" aria-hidden="true">
+    <div class="hw-plate plate-left accent-cyan">
+      <div class="hw-plate-tag">[DIE-RETICLE 01 // ENTRY.S &amp; START.C BRING-UP]</div>
+      <div class="hw-plate-spec">BOOT // 0x80000000 M-MODE -&gt; MRET -&gt; S-MODE // TP = MHARTID // PMP 0x3fffffffffffff</div>
+    </div>
+    <div class="hw-plate plate-right accent-crimson">
+      <div class="hw-plate-tag">[DIE-RETICLE 02 // SV39 MMU &amp; TRAMPOLINE.S]</div>
+      <div class="hw-plate-spec">MMU // SV39 3-LEVEL SATP.MODE=8 // TRAMPOLINE 0x3ffffff000 // PTE_COW (1&lt;&lt;8) SCAUSE=15</div>
+    </div>
+    <div class="hw-plate plate-left accent-amber">
+      <div class="hw-plate-tag">[DIE-RETICLE 03 // INTERRUPT MATRIX &amp; MMIO BUS]</div>
+      <div class="hw-plate-spec">IRQ // CLINT 0x02000000 MSIP+MTIMECMP // PLIC 0x0c000000 IRQ-1 VIRTIO • IRQ-10 UART0</div>
+    </div>
+    <div class="hw-plate plate-right accent-emerald">
+      <div class="hw-plate-tag">[DIE-RETICLE 04 // L1 COHERENCE &amp; EPOCH RCU]</div>
+      <div class="hw-plate-spec">SYNC // 64B CACHE-ALIGNED MCS QUEUE (AMOSWAP.D) // ZERO-ATOMIC EPOCH RCU GRACE MASK</div>
+    </div>
+    <div class="hw-plate plate-left accent-emerald">
+      <div class="hw-plate-tag">[DIE-RETICLE 05 // PHYSICAL PAGE &amp; SLAB SUBSTRATE]</div>
+      <div class="hw-plate-spec">PMM // BINARY BUDDY ORDERS 0..10 (IDX ^ (1&lt;&lt;ORD)) // PER-HART LOCKLESS SLAB MAGAZINES</div>
+    </div>
+    <div class="hw-plate plate-right accent-cyan">
+      <div class="hw-plate-tag">[DIE-RETICLE 06 // SMP WORK-STEALING &amp; FORK-JOIN]</div>
+      <div class="hw-plate-spec">SCHED // CIRCULAR DEQUE HEAD-LOCAL / TAIL-STEAL // POST-SWTCH() LOCK INVARIANT // PAR_FOR</div>
+    </div>
+  </div>
+
   <div class="scanline-overlay" aria-hidden="true"></div>
   <div class="vignette-overlay" aria-hidden="true"></div>
 
@@ -65,11 +96,44 @@
       <button class="ctrl-btn active" id="btnCrt" title="Toggle dystopian CRT scanline & phosphor filter">
         CRT: ON
       </button>
+      <button class="ctrl-btn" id="btnBlueprint" title="Dim foreground panels to inspect the live dystopian silicon schematic background">BLUEPRINT: PEEK</button>
       <button class="ctrl-btn danger" id="btnReboot" title="Cold reboot bare-metal RISC-V QEMU machine">
         COLD REBOOT
       </button>
     </div>
   </header>
+
+  <!-- ====================================================================
+       INTERACTIVE BACKEND-DRIVEN SIMULATION CONTROL DECK
+       ==================================================================== -->
+  <section class="sim-control-bar" aria-label="Kernel Hardware Simulation Control Deck">
+    <div class="sim-campaign-group">
+      <button class="ctrl-btn sim-campaign-btn" id="btnCampaign" title="Execute all 8 bare-metal RV64GC hardware subsystems sequentially on the kernel backend">▶ RUN KERNEL SIMULATION</button>
+      <div class="sim-stage-track" id="simStageTrack">
+        <button class="sim-stage-pill" data-cmd="lockwar" data-stage="0" title="Milestone 1: 64B Cache-Aligned MCS Queue vs Global Ticket Spinlock">M1:MCS-SYNC</button>
+        <button class="sim-stage-pill" data-cmd="buddy" data-stage="1" title="Milestone 2: Binary Buddy Physical Page Allocator &amp; Slab Magazines">M2:BUDDY-PMM</button>
+        <button class="sim-stage-pill" data-cmd="tlb" data-stage="2" title="Milestone 3: Sv39 Cross-Hart CLINT MSIP TLB Shootdown Blitz">M3:SV39-IPI</button>
+        <button class="sim-stage-pill" data-cmd="steal" data-stage="3" title="Milestone 4: Per-Hart Circular Deque Work-Stealing Scheduler">M4:WORK-STEAL</button>
+        <button class="sim-stage-pill" data-cmd="rcu" data-stage="4" title="Milestone 5: Zero-Atomic Epoch Read-Copy-Update Grace-Period Purge">M5:EPOCH-RCU</button>
+        <button class="sim-stage-pill" data-cmd="matmul" data-stage="5" title="Milestone 6: Multi-Hart Fork-Join par_for() Matrix Compute Engine">M6:PAR-MATMUL</button>
+        <button class="sim-stage-pill" data-cmd="cow" data-stage="6" title="Milestone 7: U-Mode Trampoline SYS_fork() &amp; PTE_COW Store Fault Split">M7:U-MODE-CoW</button>
+        <button class="sim-stage-pill" data-cmd="disk" data-stage="7" title="Milestone 8: VirtIO-MMIO Split-Ring 3-Descriptor DMA &amp; PLIC IRQ 1">M8:VIRTIO-DMA</button>
+      </div>
+    </div>
+
+    <div class="sim-time-group">
+      <button class="mini-btn active" id="btnSimPause" title="Freeze simulation frame to inspect historical hart registers, deques &amp; bus state">● LIVE</button>
+      <div class="sim-scrubber-wrap">
+        <input type="range" id="simTimelineRange" class="sim-range" min="0" max="0" value="0" aria-label="Telemetry timeline scrubber" />
+        <span class="sim-frame-label" id="simFrameLabel">LIVE BACKEND</span>
+      </div>
+      <div class="seg-group" id="simSpeedGroup" title="Simulation visual &amp; playback speed">
+        <button class="seg-btn" data-speed="0.5">0.5×</button>
+        <button class="seg-btn active" data-speed="1">1×</button>
+        <button class="seg-btn" data-speed="2">2×</button>
+      </div>
+    </div>
+  </section>
 
   <!-- ====================================================================
        MAIN 3-COLUMN DYSTOPIAN OVERSEER GRID
@@ -193,7 +257,15 @@
         </div>
 
         <div class="topology-stage">
-          <canvas id="siliconCanvas" width="900" height="330"></canvas>
+          <div class="canvas-mode-bar" id="canvasModeTabs">
+            <div class="cmode-btns">
+              <button class="mini-btn active" data-cmode="soc">SoC DIE &amp; MMIO BUS</button>
+              <button class="mini-btn" data-cmode="memmap">LINKER &amp; SV39 MEMORY MAP</button>
+              <button class="mini-btn" data-cmode="pipeline">M -&gt; S -&gt; U TRAP PIPELINE</button>
+            </div>
+            <span class="cmode-subtitle" id="canvasModeHint">QEMU VIRT RV64GC DIE // CLICK ANY HART OR MMIO SILICON BLOCK</span>
+          </div>
+          <canvas id="siliconCanvas" width="940" height="380"></canvas>
           <div class="canvas-legend">
             <span><i class="leg-dot cyan"></i> S-MODE EXEC</span>
             <span><i class="leg-dot crimson"></i> U-MODE / CoW</span>
@@ -211,6 +283,7 @@
           <div class="hi-kv"><span>LOCAL TICKS</span><strong id="hiTicks">0</strong></div>
           <div class="hi-kv"><span>CTX_SW / STEALS</span><strong id="hiSwSteal">0 / 0</strong></div>
           <div class="hi-kv"><span>RCU DEPTH / QS</span><strong id="hiRcu">0 / GP#0</strong></div>
+          <div class="hi-kv"><span>KSTACK / PT</span><strong id="hiKstack">0x800a0000</strong></div>
           <div class="hi-kv hi-deque">
             <span>CIRCULAR DEQUE</span>
             <div class="deque-slots" id="hiDequeSlots">
@@ -233,6 +306,7 @@
             <button class="xray-tab" data-tab="sync">03 // TICKET vs MCS &amp; RCU</button>
             <button class="xray-tab" data-tab="mm">04 // BUDDY PMM &amp; MAGAZINES</button>
             <button class="xray-tab" data-tab="io">05 // VIRTIO DMA &amp; PLIC</button>
+            <button class="xray-tab" data-tab="arch">06 // RV64 SILICON ARCH &amp; CSRs</button>
           </nav>
         </div>
 
@@ -375,6 +449,7 @@
                     <div class="lc-cycles" id="lblMcsCyc">Awaiting DIR-02 benchmark...</div>
                   </div>
                 </div>
+                <div class="coherence-sim-strip" id="lockCacheStrip"></div>
               </div>
 
               <div class="mech-box">
@@ -460,6 +535,40 @@
                 <div class="mech-title">LAST DMA SECTOR CRYPTO-SEAL &amp; HEX INSPECTOR</div>
                 <pre class="hex-dump" id="virtioHexDump">AWAITING DIR-08 VIRTIO-MMIO DMA PROBE...
 [CLICK "DIR-08 // VIRTIO-MMIO DMA SECTOR SEAL" ON LEFT DECK TO WRITE &amp; VERIFY SECTOR]</pre>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 6: RV64 SILICON ARCHITECTURE, LINKER MAP & CSR DECODER -->
+          <div class="xray-pane" id="pane-arch">
+            <div class="pane-split">
+              <div class="mech-box">
+                <div class="mech-title">
+                  <span>ELF LINKER &amp; PHYSICAL ADDRESS MAP (<code>linker/virt.ld</code> @ <code>0x80000000</code>)</span>
+                  <button class="mini-btn" id="btnRefreshArch">PROBE @ARCH</button>
+                </div>
+                <div class="arch-mem-bars" id="archMemBars"></div>
+                <div class="table-wrap">
+                  <table class="cyber-table">
+                    <thead>
+                      <tr>
+                        <th>SEGMENT / MMIO</th>
+                        <th>BASE ADDR</th>
+                        <th>BOUND / VA</th>
+                        <th>HARDWARE PERMS &amp; ROLE</th>
+                      </tr>
+                    </thead>
+                    <tbody id="archMemTableBody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="mech-box">
+                <div class="mech-title">
+                  <span>LIVE PRIVILEGED RV64GC CSR DECODER &amp; KERNEL SILICON INVARIANTS</span>
+                </div>
+                <div class="csr-cards-grid" id="archCsrGrid"></div>
+                <div class="hw-spec-badges" id="archSpecBadges"></div>
               </div>
             </div>
           </div>
