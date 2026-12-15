@@ -19,8 +19,5 @@ A 64-bit multi-core RISC-V (`rv64gc`) OS kernel written from scratch in C and as
 - `tests/` — QEMU test suite, assembly verifier, and native host pthread stress tests.
 - `linker/` — Linker script for QEMU `virt`.
 
-## Setup
 
-**macOS:**
-```bash
-brew install riscv64-elf-gcc qemu
+## Setup: TBD
